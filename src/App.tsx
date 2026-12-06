@@ -177,11 +177,15 @@ export function App() {
           fetchedAt: new Date().toISOString(),
         };
 
-        setEnrichments((prev) => {
-          const next = { ...prev, [pool.address]: record };
-          saveCachedEnrichments(next);
-          return next;
-        });
+        if (candles.length > 0 || tokenInfo !== null || rpcMint?.source === 'solana-rpc') {
+          setEnrichments((prev) => {
+            const next = { ...prev, [pool.address]: record };
+            if (candles.length > 0 && tokenInfo !== null) {
+              saveCachedEnrichments(next);
+            }
+            return next;
+          });
+        }
         return { rateLimited };
       } finally {
         setEnrichingPools((prev) => {

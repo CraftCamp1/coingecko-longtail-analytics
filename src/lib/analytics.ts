@@ -412,15 +412,18 @@ export function selectDiverseEnrichmentCandidates(
   alreadyEnriched: Record<string, PoolEnrichment>,
   count: number,
 ): AtlasPool[] {
-  const unenriched = pools.filter(
+  const baseEligible = pools.filter(
     (p) =>
       !alreadyEnriched[p.address] &&
       p.baseMint &&
       !EXCLUDED_BASE_MINTS.has(p.baseMint) &&
       p.reserveUsd !== null &&
-      p.reserveUsd > 0,
+      p.reserveUsd >= 1_000,
   );
-  if (unenriched.length === 0) return [];
+  if (baseEligible.length === 0) return [];
+
+  const liquid = baseEligible.filter((p) => (p.reserveUsd ?? 0) >= 10_000);
+  const unenriched = liquid.length >= count ? liquid : baseEligible;
 
   // Prefer long-tail pools >= 6h old (so 24h OHLCV has enough hourly candles) sorted by volume
   const seasoned = unenriched.filter((p) => p.ageHours === null || p.ageHours >= 6);
