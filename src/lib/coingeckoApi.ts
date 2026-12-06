@@ -29,7 +29,7 @@ let pacerChain: Promise<void> = Promise.resolve();
 let lastNetworkCallAt = 0;
 
 function paceCoinGeckoCall(tier: ApiSettings['tier'], minGapOverride?: number): Promise<void> {
-  const minGapMs = minGapOverride ?? (tier === 'public' ? 2300 : 180);
+  const minGapMs = minGapOverride ?? (tier === 'public' ? 6200 : 180);
   const scheduled = pacerChain.then(async () => {
     const waitMs = lastNetworkCallAt + minGapMs - Date.now();
     if (waitMs > 0) {
@@ -301,7 +301,7 @@ export async function fetchPoolHourlyOhlcv(
   const payload = await fetchCoinGeckoJson<GeckoOhlcvPayload>(
     `/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/hour?aggregate=1&limit=${limit}`,
     settings,
-    { ttlMs: DETAIL_CACHE_TTL_MS, minGapMs: settings.tier === 'public' ? 3800 : 180 },
+    { ttlMs: DETAIL_CACHE_TTL_MS },
   );
   return normalizeOhlcvPayload(payload);
 }
@@ -313,7 +313,7 @@ export async function fetchTokenHolderInfo(
   const payload = await fetchCoinGeckoJson<GeckoTokenInfoPayload>(
     `/networks/solana/tokens/${encodeURIComponent(mintAddress)}/info`,
     settings,
-    { ttlMs: DETAIL_CACHE_TTL_MS, minGapMs: settings.tier === 'public' ? 3800 : 180 },
+    { ttlMs: DETAIL_CACHE_TTL_MS },
   );
   return normalizeTokenInfoPayload(payload);
 }

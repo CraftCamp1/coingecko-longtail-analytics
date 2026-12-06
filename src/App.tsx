@@ -231,7 +231,7 @@ export function App() {
 
         if (!res.partialWarning && (!autoEnrichedRef.current || bypassCache)) {
           autoEnrichedRef.current = true;
-          const batchTarget = currentSettings.tier === 'public' ? 2 : 5;
+          const batchTarget = currentSettings.tier === 'public' ? 3 : 5;
           const existing = bypassCache ? {} : enrichmentsRef.current;
           const alreadyHave = res.pools.filter((p) => Boolean(existing[p.address])).length;
           const needed = Math.max(0, batchTarget - alreadyHave);
