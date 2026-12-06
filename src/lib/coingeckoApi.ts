@@ -230,6 +230,18 @@ export async function fetchCoinGeckoJson<T>(
   }
 }
 
+export async function fetchNewSolanaPoolsFeed(
+  settings: ApiSettings,
+  bypassCache = false,
+): Promise<AtlasPool[]> {
+  const payload = await fetchCoinGeckoJson<GeckoPoolListPayload>(
+    '/networks/solana/new_pools?include=base_token,quote_token,dex&page=1',
+    settings,
+    { bypassCache },
+  );
+  return normalizePoolsPayload(payload, 'new', Date.now());
+}
+
 export async function fetchSolanaMarketUniverse(
   settings: ApiSettings,
   bypassCache = false,
@@ -246,11 +258,14 @@ export async function fetchSolanaMarketUniverse(
       source: 'top',
       path: '/networks/solana/pools?include=base_token,quote_token,dex&page=1',
     },
-    {
+  ];
+  // Paid/Demo keys fetch new_pools eagerly; public tier lazy-loads new_pools on demand
+  if (settings.tier !== 'public') {
+    feedDefs.push({
       source: 'new',
       path: '/networks/solana/new_pools?include=base_token,quote_token,dex&page=1',
-    },
-  ];
+    });
+  }
 
   const lists: AtlasPool[][] = [];
   const failures: string[] = [];

@@ -22,12 +22,14 @@ import {
   selectDiverseEnrichmentCandidates,
 } from './lib/analytics';
 import {
+  fetchNewSolanaPoolsFeed,
   fetchPoolHourlyOhlcv,
   fetchSolanaMarketUniverse,
   fetchTokenHolderInfo,
   loadApiSettings,
   saveApiSettings,
 } from './lib/coingeckoApi';
+import { mergeFeedPools } from './lib/normalize';
 import {
   clearSolanaRpcCache,
   fetchSolanaLargestAccountsAudit,
@@ -104,6 +106,8 @@ export function App() {
   const [enrichingPools, setEnrichingPools] = useState<Record<string, boolean>>({});
   const [showExportModal, setShowExportModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [newFeedLoaded, setNewFeedLoaded] = useState(false);
+  const [loadingNewFeed, setLoadingNewFeed] = useState(false);
 
   const enrichmentsRef = useRef(enrichments);
   enrichmentsRef.current = enrichments;
@@ -231,7 +235,7 @@ export function App() {
 
         if (!res.partialWarning && (!autoEnrichedRef.current || bypassCache)) {
           autoEnrichedRef.current = true;
-          const batchTarget = currentSettings.tier === 'public' ? 3 : 5;
+          const batchTarget = currentSettings.tier === 'public' ? 2 : 5;
           const existing = bypassCache ? {} : enrichmentsRef.current;
           const alreadyHave = res.pools.filter((p) => Boolean(existing[p.address])).length;
           const needed = Math.max(0, batchTarget - alreadyHave);
@@ -304,6 +308,25 @@ export function App() {
     () => pools.find((p) => p.address === filters.selectedPool) ?? null,
     [pools, filters.selectedPool],
   );
+
+  // Lazy-load new_pools on public tier when user switches to New Pools feed
+  useEffect(() => {
+    if (filters.feed !== 'new' || newFeedLoaded || loadingNewFeed || settings.tier !== 'public') {
+      return;
+    }
+    setLoadingNewFeed(true);
+    void fetchNewSolanaPoolsFeed(settings)
+      .then((newPools) => {
+        setPools((prev) => mergeFeedPools([prev, newPools]));
+        setNewFeedLoaded(true);
+      })
+      .catch((err) => {
+        setPartialWarning(
+          err instanceof Error ? err.message : 'New pools feed temporarily rate-limited.',
+        );
+      })
+      .finally(() => setLoadingNewFeed(false));
+  }, [filters.feed, newFeedLoaded, loadingNewFeed, settings]);
 
   // Trigger on-demand enrichment if user selects a pool (or opens via ?pool= permalink)
   useEffect(() => {
