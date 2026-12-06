@@ -28,16 +28,27 @@ const inflight = new Map<string, Promise<unknown>>();
 let pacerChain: Promise<void> = Promise.resolve();
 let lastNetworkCallAt = 0;
 
-function paceCoinGeckoCall(tier: ApiSettings['tier'], minGapOverride?: number): Promise<void> {
-  const minGapMs = minGapOverride ?? (tier === 'public' ? 6500 : 180);
+function runSerializedCoinGeckoCall<T>(
+  tier: ApiSettings['tier'],
+  minGapOverride: number | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const minGapMs = minGapOverride ?? (tier === 'public' ? 9_500 : 180);
   const scheduled = pacerChain.then(async () => {
-    const waitMs = lastNetworkCallAt + minGapMs - Date.now();
+    const waitMs = lastNetworkCallAt > 0 ? lastNetworkCallAt + minGapMs - Date.now() : 0;
     if (waitMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
-    lastNetworkCallAt = Date.now();
+    try {
+      return await fn();
+    } finally {
+      lastNetworkCallAt = Date.now();
+    }
   });
-  pacerChain = scheduled.catch(() => {});
+  pacerChain = scheduled.then(
+    () => undefined,
+    () => undefined,
+  );
   return scheduled;
 }
 
@@ -198,10 +209,7 @@ export async function fetchCoinGeckoJson<T>(
   const fetchFn = options.fetchImpl ?? fetch;
   const ttlMs = options.ttlMs ?? FEED_CACHE_TTL_MS;
 
-  const task = (async () => {
-    if (!options.fetchImpl) {
-      await paceCoinGeckoCall(settings.tier, options.minGapMs);
-    }
+  const executeFetch = async (): Promise<T> => {
     let response: Response;
     try {
       response = await fetchFn(url, { headers });
@@ -220,7 +228,11 @@ export async function fetchCoinGeckoJson<T>(
     const json = (await response.json()) as T;
     writeCache(cacheKey, json, ttlMs);
     return json;
-  })();
+  };
+
+  const task = options.fetchImpl
+    ? executeFetch()
+    : runSerializedCoinGeckoCall(settings.tier, options.minGapMs, executeFetch);
 
   inflight.set(cacheKey, task);
   try {

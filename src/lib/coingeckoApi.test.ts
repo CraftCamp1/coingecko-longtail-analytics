@@ -53,5 +53,14 @@ describe('coingeckoApi routing & rate limit handling', () => {
         fetchImpl: fakeFetch as unknown as typeof fetch,
       }),
     ).rejects.toBeInstanceOf(RateLimitError);
+
+    const cors429Fetch = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(
+      fetchCoinGeckoJson('/networks/solana/pools/cors429', PUBLIC_SETTINGS, {
+        fetchImpl: cors429Fetch as unknown as typeof fetch,
+      }),
+    ).rejects.toBeInstanceOf(RateLimitError);
   });
 });
