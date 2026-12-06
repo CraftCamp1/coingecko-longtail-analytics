@@ -29,7 +29,7 @@ let pacerChain: Promise<void> = Promise.resolve();
 let lastNetworkCallAt = 0;
 
 function paceCoinGeckoCall(tier: ApiSettings['tier'], minGapOverride?: number): Promise<void> {
-  const minGapMs = minGapOverride ?? (tier === 'public' ? 6200 : 180);
+  const minGapMs = minGapOverride ?? (tier === 'public' ? 2400 : 180);
   const scheduled = pacerChain.then(async () => {
     const waitMs = lastNetworkCallAt + minGapMs - Date.now();
     if (waitMs > 0) {

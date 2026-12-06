@@ -911,6 +911,63 @@ a:hover {
   color: var(--ink-muted);
 }
 
+.scatter-empty-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scatter-empty-copy {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.candidate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease;
+}
+
+.candidate-row:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.cand-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cand-right {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.cand-cta {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 /* Ledger Table */
 .table-panel {
   gap: 12px;

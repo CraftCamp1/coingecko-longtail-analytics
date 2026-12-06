@@ -233,9 +233,13 @@ export function App() {
         setFetchedAt(res.fetchedAt);
         setPartialWarning(res.partialWarning);
 
-        if (!res.partialWarning && (!autoEnrichedRef.current || bypassCache)) {
+        if (
+          currentSettings.tier !== 'public' &&
+          !res.partialWarning &&
+          (!autoEnrichedRef.current || bypassCache)
+        ) {
           autoEnrichedRef.current = true;
-          const batchTarget = currentSettings.tier === 'public' ? 2 : 5;
+          const batchTarget = 5;
           const existing = bypassCache ? {} : enrichmentsRef.current;
           const alreadyHave = res.pools.filter((p) => Boolean(existing[p.address])).length;
           const needed = Math.max(0, batchTarget - alreadyHave);
@@ -340,7 +344,8 @@ export function App() {
   };
 
   const handleEnrichMore = () => {
-    const nextBatch = selectDiverseEnrichmentCandidates(filteredPools, enrichments, 4);
+    const batchSize = settings.tier === 'public' ? 1 : 4;
+    const nextBatch = selectDiverseEnrichmentCandidates(filteredPools, enrichments, batchSize);
     void enrichBatch(nextBatch, settings);
   };
 
@@ -354,10 +359,11 @@ export function App() {
   };
 
   const enrichingCount = Object.keys(enrichingPools).length;
-  const remainingCandidates = useMemo(
-    () => selectDiverseEnrichmentCandidates(filteredPools, enrichments, 1).length,
+  const suggestedCandidates = useMemo(
+    () => selectDiverseEnrichmentCandidates(filteredPools, enrichments, 4),
     [filteredPools, enrichments],
   );
+  const remainingCandidates = suggestedCandidates.length;
 
   const filterLabel = useMemo(() => {
     const parts: string[] = [];
@@ -620,10 +626,12 @@ export function App() {
 
               <ConcentrationScatter
                 points={scatterPoints}
+                suggestedCandidates={suggestedCandidates}
                 scatterX={filters.scatterX}
                 correlation={summary.concentrationVolCorrelation}
                 enrichingCount={enrichingCount}
                 remainingCandidates={remainingCandidates}
+                isPublicTier={settings.tier === 'public'}
                 selectedPoolAddress={filters.selectedPool}
                 onChangeX={(scatterX) => setFilters((prev) => ({ ...prev, scatterX }))}
                 onEnrichMore={handleEnrichMore}

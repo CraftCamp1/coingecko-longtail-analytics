@@ -5,10 +5,12 @@ import { formatGini, formatPct, formatUsd } from '../lib/format';
 
 interface ConcentrationScatterProps {
   points: ScatterPoint[];
+  suggestedCandidates: AtlasPool[];
   scatterX: 'top10' | 'gini';
   correlation: number | null;
   enrichingCount: number;
   remainingCandidates: number;
+  isPublicTier: boolean;
   selectedPoolAddress: string | null;
   onChangeX: (x: 'top10' | 'gini') => void;
   onEnrichMore: () => void;
@@ -17,10 +19,12 @@ interface ConcentrationScatterProps {
 
 export function ConcentrationScatter({
   points,
+  suggestedCandidates,
   scatterX,
   correlation,
   enrichingCount,
   remainingCandidates,
+  isPublicTier,
   selectedPoolAddress,
   onChangeX,
   onEnrichMore,
@@ -96,7 +100,9 @@ export function ConcentrationScatter({
             {enrichingCount > 0
               ? `Enriching (${enrichingCount})…`
               : remainingCandidates > 0
-                ? 'Enrich +4 Pools'
+                ? isPublicTier
+                  ? 'Enrich +1 Pool'
+                  : 'Enrich +4 Pools'
                 : 'Sample Complete'}
           </button>
         </div>
@@ -113,10 +119,40 @@ export function ConcentrationScatter({
       </div>
 
       {points.length === 0 ? (
-        <div className="empty-state">
-          {enrichingCount > 0
-            ? 'Fetching live 24h OHLCV candles, holder distribution & Solana RPC mint audits…'
-            : 'Click "Enrich +4 Pools" or select any pool below to plot verified concentration vs realized volatility.'}
+        <div className="scatter-empty-card">
+          <p className="scatter-empty-copy">
+            {enrichingCount > 0
+              ? 'Fetching live 24h hourly OHLCV candles, CoinGecko holder distribution buckets & Solana RPC mint audit…'
+              : 'Select a live long-tail pool below (or click Enrich) to fetch 24h OHLCV realized volatility, holder Gini, and Solana mainnet RPC mint authorities.'}
+          </p>
+          {suggestedCandidates.length > 0 ? (
+            <div className="candidate-list">
+              {suggestedCandidates.map((cand) => (
+                <button
+                  key={cand.address}
+                  type="button"
+                  className="candidate-row"
+                  disabled={enrichingCount > 0}
+                  onClick={() => onSelectPool(cand)}
+                >
+                  <span className="cand-left">
+                    <span
+                      className="dex-dot"
+                      style={{ backgroundColor: DEX_COLORS[cand.dexFamily] }}
+                    />
+                    <strong>
+                      {cand.baseSymbol}/{cand.quoteSymbol}
+                    </strong>
+                    <span className="muted-tiny">{cand.dexFamily}</span>
+                  </span>
+                  <span className="cand-right mono">
+                    {formatUsd(cand.volume24hUsd)} vol · {formatUsd(cand.reserveUsd)} liq ·{' '}
+                    <span className="cand-cta">Audit →</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="scatter-wrap">
