@@ -1,0 +1,13 @@
+# LongTail Atlas — Solana Long-Tail Market Structure Analytics
+
+Live URL: https://craftcamp1.github.io/coingecko-longtail-analytics/
+Repository: https://github.com/CraftCamp1/coingecko-longtail-analytics
+
+LongTail Atlas is an open-source Solana market-structure research studio powered by CoinGecko's on-chain Solana API and live Solana mainnet JSON-RPC.
+
+Core analytics:
+- Cross-DEX volume vs liquidity breakdown and HHI concentration (Raydium, Orca, Meteora, PumpSwap, Other)
+- Capital efficiency (24h Volume / Reserve USD) and buy/sell order-flow imbalance
+- Pool age survival cohorts (<6h, 6-24h, 1-7d, 7-30d, >30d)
+- Holder concentration (Top-10 share & Lorenz/RPC Gini) vs 24h OHLCV realized volatility scatter
+- 1-click Shareable Insight Card export (SVG, PNG, Markdown, CSV, URL permalink)

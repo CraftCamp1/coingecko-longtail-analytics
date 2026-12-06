@@ -1,0 +1,284 @@
+import type { ApiSettings, AtlasPool, OhlcvCandle, TokenInfoEnrichment } from '../types';
+import {
+  mergeFeedPools,
+  normalizeOhlcvPayload,
+  normalizePoolsPayload,
+  normalizeTokenInfoPayload,
+  type GeckoOhlcvPayload,
+  type GeckoPoolListPayload,
+  type GeckoTokenInfoPayload,
+} from './normalize';
+
+const CACHE_TTL_MS = 120_000;
+const STORAGE_KEY_SETTINGS = 'longtail_atlas_settings_v1';
+const CACHE_PREFIX = 'lta_cache:';
+
+export const DEFAULT_SOLANA_RPC =
+  (import.meta.env?.VITE_SOLANA_RPC_URL as string | undefined) ||
+  'https://solana-rpc.publicnode.com';
+
+interface CacheEntry<T> {
+  data: T;
+  expiresAt: number;
+}
+
+const memoryCache = new Map<string, CacheEntry<unknown>>();
+const inflight = new Map<string, Promise<unknown>>();
+
+export class RateLimitError extends Error {
+  readonly retryAfterSeconds: number;
+  constructor(retryAfterSeconds: number, message?: string) {
+    super(
+      message ??
+        `CoinGecko API rate limit reached. Retry in ${retryAfterSeconds}s or add a free Demo/Analyst API key in Data Sources.`,
+    );
+    this.name = 'RateLimitError';
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+export function loadApiSettings(): ApiSettings {
+  const envKey = (import.meta.env?.VITE_COINGECKO_API_KEY as string | undefined) ?? '';
+  const envTierRaw = (import.meta.env?.VITE_COINGECKO_API_TIER as string | undefined) ?? 'public';
+  const envTier = envTierRaw === 'pro' || envTierRaw === 'demo' ? envTierRaw : 'public';
+
+  const fallback: ApiSettings = {
+    tier: envKey ? envTier : 'public',
+    apiKey: envKey,
+    solanaRpcUrl: DEFAULT_SOLANA_RPC,
+  };
+
+  if (typeof window === 'undefined' || !window.localStorage) return fallback;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY_SETTINGS);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<ApiSettings>;
+    const tier =
+      parsed.tier === 'pro' || parsed.tier === 'demo' || parsed.tier === 'public'
+        ? parsed.tier
+        : fallback.tier;
+    return {
+      tier,
+      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : fallback.apiKey,
+      solanaRpcUrl:
+        typeof parsed.solanaRpcUrl === 'string' && parsed.solanaRpcUrl.startsWith('http')
+          ? parsed.solanaRpcUrl.trim()
+          : fallback.solanaRpcUrl,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveApiSettings(settings: ApiSettings): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  window.localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+  clearApiCache();
+}
+
+export function clearApiCache(): void {
+  memoryCache.clear();
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
+      const k = window.sessionStorage.key(i);
+      if (k && k.startsWith(CACHE_PREFIX)) {
+        window.sessionStorage.removeItem(k);
+      }
+    }
+  }
+}
+
+/**
+ * Resolve base URL and auth header for CoinGecko onchain endpoints:
+ * - public: https://api.geckoterminal.com/api/v2 (no key, $0)
+ * - demo:   https://api.coingecko.com/api/v3/onchain + x-cg-demo-api-key
+ * - pro:    https://pro-api.coingecko.com/api/v3/onchain + x-cg-pro-api-key (Analyst/Lite/Pro)
+ */
+export function buildEndpointRequest(
+  path: string,
+  settings: ApiSettings,
+): { url: string; headers: Record<string, string> } {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+
+  if (settings.apiKey && settings.tier === 'pro') {
+    headers['x-cg-pro-api-key'] = settings.apiKey;
+    return {
+      url: `https://pro-api.coingecko.com/api/v3/onchain${cleanPath}`,
+      headers,
+    };
+  }
+
+  if (settings.apiKey && settings.tier === 'demo') {
+    headers['x-cg-demo-api-key'] = settings.apiKey;
+    return {
+      url: `https://api.coingecko.com/api/v3/onchain${cleanPath}`,
+      headers,
+    };
+  }
+
+  return {
+    url: `https://api.geckoterminal.com/api/v2${cleanPath}`,
+    headers,
+  };
+}
+
+function readCache<T>(key: string): T | null {
+  const now = Date.now();
+  const mem = memoryCache.get(key);
+  if (mem && mem.expiresAt > now) {
+    return mem.data as T;
+  }
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      const raw = window.sessionStorage.getItem(`${CACHE_PREFIX}${key}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CacheEntry<T>;
+        if (parsed.expiresAt > now) {
+          memoryCache.set(key, parsed);
+          return parsed.data;
+        }
+        window.sessionStorage.removeItem(`${CACHE_PREFIX}${key}`);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return null;
+}
+
+function writeCache<T>(key: string, data: T): void {
+  const entry: CacheEntry<T> = { data, expiresAt: Date.now() + CACHE_TTL_MS };
+  memoryCache.set(key, entry);
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      window.sessionStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(entry));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+}
+
+export async function fetchCoinGeckoJson<T>(
+  path: string,
+  settings: ApiSettings,
+  options: { bypassCache?: boolean; fetchImpl?: typeof fetch } = {},
+): Promise<T> {
+  const { url, headers } = buildEndpointRequest(path, settings);
+  const cacheKey = `${settings.tier}:${path}`;
+
+  if (!options.bypassCache) {
+    const cached = readCache<T>(cacheKey);
+    if (cached !== null) return cached;
+  }
+
+  const existing = inflight.get(cacheKey);
+  if (existing && !options.bypassCache) {
+    return existing as Promise<T>;
+  }
+
+  const fetchFn = options.fetchImpl ?? fetch;
+
+  const task = (async () => {
+    const response = await fetchFn(url, { headers });
+    if (response.status === 429) {
+      const retryHeader = Number(response.headers.get('retry-after'));
+      const retrySec = Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : 20;
+      throw new RateLimitError(retrySec);
+    }
+    if (!response.ok) {
+      throw new Error(`CoinGecko API error (HTTP ${response.status})`);
+    }
+    const json = (await response.json()) as T;
+    writeCache(cacheKey, json);
+    return json;
+  })();
+
+  inflight.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inflight.delete(cacheKey);
+  }
+}
+
+export async function fetchSolanaMarketUniverse(
+  settings: ApiSettings,
+  bypassCache = false,
+): Promise<{ pools: AtlasPool[]; fetchedAt: string; partialWarning: string | null }> {
+  const nowMs = Date.now();
+  const feedDefs: Array<{ source: 'trending' | 'top' | 'new'; path: string }> = [
+    {
+      source: 'trending',
+      path: '/networks/solana/trending_pools?include=base_token,quote_token,dex&page=1',
+    },
+    {
+      source: 'top',
+      path: '/networks/solana/pools?include=base_token,quote_token,dex&page=1',
+    },
+    {
+      source: 'new',
+      path: '/networks/solana/new_pools?include=base_token,quote_token,dex&page=1',
+    },
+  ];
+
+  const lists: AtlasPool[][] = [];
+  const failures: string[] = [];
+  let firstError: unknown = null;
+
+  for (let i = 0; i < feedDefs.length; i++) {
+    const def = feedDefs[i];
+    try {
+      const payload = await fetchCoinGeckoJson<GeckoPoolListPayload>(def.path, settings, {
+        bypassCache,
+      });
+      lists.push(normalizePoolsPayload(payload, def.source, nowMs));
+    } catch (err) {
+      failures.push(def.source);
+      if (!firstError) firstError = err;
+    }
+    if (i < feedDefs.length - 1) {
+      await new Promise((r) => setTimeout(r, 180));
+    }
+  }
+
+  if (lists.length === 0) {
+    throw firstError instanceof Error
+      ? firstError
+      : new Error('Unable to fetch Solana pools from CoinGecko.');
+  }
+
+  return {
+    pools: mergeFeedPools(lists),
+    fetchedAt: new Date(nowMs).toISOString(),
+    partialWarning:
+      failures.length > 0
+        ? `Partial snapshot (${failures.join(', ')} feed temporarily rate-limited).`
+        : null,
+  };
+}
+
+export async function fetchPoolHourlyOhlcv(
+  poolAddress: string,
+  settings: ApiSettings,
+  limit = 24,
+): Promise<OhlcvCandle[]> {
+  const payload = await fetchCoinGeckoJson<GeckoOhlcvPayload>(
+    `/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/hour?aggregate=1&limit=${limit}`,
+    settings,
+  );
+  return normalizeOhlcvPayload(payload);
+}
+
+export async function fetchTokenHolderInfo(
+  mintAddress: string,
+  settings: ApiSettings,
+): Promise<TokenInfoEnrichment | null> {
+  const payload = await fetchCoinGeckoJson<GeckoTokenInfoPayload>(
+    `/networks/solana/tokens/${encodeURIComponent(mintAddress)}/info`,
+    settings,
+  );
+  return normalizeTokenInfoPayload(payload);
+}
