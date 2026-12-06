@@ -185,7 +185,7 @@ export function App() {
           const initialCandidates = selectDiverseEnrichmentCandidates(
             res.pools,
             bypassCache ? {} : enrichmentsRef.current,
-            4,
+            3,
           );
           void enrichBatch(initialCandidates, currentSettings);
         }

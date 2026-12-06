@@ -401,22 +401,36 @@ export function computeMarketSummary(
   };
 }
 
+const EXCLUDED_BASE_MINTS = new Set([
+  'So11111111111111111111111111111111111111112', // Wrapped SOL
+  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
+  'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', // USDT
+]);
+
 export function selectDiverseEnrichmentCandidates(
   pools: AtlasPool[],
   alreadyEnriched: Record<string, PoolEnrichment>,
   count: number,
 ): AtlasPool[] {
   const unenriched = pools.filter(
-    (p) => !alreadyEnriched[p.address] && p.baseMint && p.reserveUsd !== null && p.reserveUsd > 0,
+    (p) =>
+      !alreadyEnriched[p.address] &&
+      p.baseMint &&
+      !EXCLUDED_BASE_MINTS.has(p.baseMint) &&
+      p.reserveUsd !== null &&
+      p.reserveUsd > 0,
   );
   if (unenriched.length === 0) return [];
 
-  // Prefer one top-volume pool per DEX family first so the scatter spans Solana's DEX landscape
+  // Prefer long-tail pools >= 6h old (so 24h OHLCV has enough hourly candles) sorted by volume
+  const seasoned = unenriched.filter((p) => p.ageHours === null || p.ageHours >= 6);
+  const candidatePool = seasoned.length >= count ? seasoned : unenriched;
+
   const picked: AtlasPool[] = [];
   const usedMints = new Set<string>();
   const usedAddrs = new Set<string>();
 
-  const sorted = [...unenriched].sort((a, b) => (b.volume24hUsd ?? 0) - (a.volume24hUsd ?? 0));
+  const sorted = [...candidatePool].sort((a, b) => (b.volume24hUsd ?? 0) - (a.volume24hUsd ?? 0));
 
   for (const fam of DEX_FAMILIES) {
     if (picked.length >= count) break;

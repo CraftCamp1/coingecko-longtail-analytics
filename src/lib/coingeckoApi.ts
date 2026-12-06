@@ -9,9 +9,10 @@ import {
   type GeckoTokenInfoPayload,
 } from './normalize';
 
-const CACHE_TTL_MS = 120_000;
+const FEED_CACHE_TTL_MS = 180_000;
+const DETAIL_CACHE_TTL_MS = 600_000;
 const STORAGE_KEY_SETTINGS = 'longtail_atlas_settings_v1';
-const CACHE_PREFIX = 'lta_cache:';
+const CACHE_PREFIX = 'lta_cache_v2:';
 
 export const DEFAULT_SOLANA_RPC =
   (import.meta.env?.VITE_SOLANA_RPC_URL as string | undefined) ||
@@ -24,6 +25,21 @@ interface CacheEntry<T> {
 
 const memoryCache = new Map<string, CacheEntry<unknown>>();
 const inflight = new Map<string, Promise<unknown>>();
+let pacerChain: Promise<void> = Promise.resolve();
+let lastNetworkCallAt = 0;
+
+function paceCoinGeckoCall(tier: ApiSettings['tier']): Promise<void> {
+  const minGapMs = tier === 'public' ? 1150 : 180;
+  const scheduled = pacerChain.then(async () => {
+    const waitMs = lastNetworkCallAt + minGapMs - Date.now();
+    if (waitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+    lastNetworkCallAt = Date.now();
+  });
+  pacerChain = scheduled.catch(() => {});
+  return scheduled;
+}
 
 export class RateLimitError extends Error {
   readonly retryAfterSeconds: number;
@@ -78,11 +94,11 @@ export function saveApiSettings(settings: ApiSettings): void {
 
 export function clearApiCache(): void {
   memoryCache.clear();
-  if (typeof window !== 'undefined' && window.sessionStorage) {
-    for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
-      const k = window.sessionStorage.key(i);
+  if (typeof window !== 'undefined' && window.localStorage) {
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const k = window.localStorage.key(i);
       if (k && k.startsWith(CACHE_PREFIX)) {
-        window.sessionStorage.removeItem(k);
+        window.localStorage.removeItem(k);
       }
     }
   }
@@ -131,16 +147,16 @@ function readCache<T>(key: string): T | null {
   if (mem && mem.expiresAt > now) {
     return mem.data as T;
   }
-  if (typeof window !== 'undefined' && window.sessionStorage) {
+  if (typeof window !== 'undefined' && window.localStorage) {
     try {
-      const raw = window.sessionStorage.getItem(`${CACHE_PREFIX}${key}`);
+      const raw = window.localStorage.getItem(`${CACHE_PREFIX}${key}`);
       if (raw) {
         const parsed = JSON.parse(raw) as CacheEntry<T>;
         if (parsed.expiresAt > now) {
           memoryCache.set(key, parsed);
           return parsed.data;
         }
-        window.sessionStorage.removeItem(`${CACHE_PREFIX}${key}`);
+        window.localStorage.removeItem(`${CACHE_PREFIX}${key}`);
       }
     } catch {
       // Ignore storage errors
@@ -149,12 +165,12 @@ function readCache<T>(key: string): T | null {
   return null;
 }
 
-function writeCache<T>(key: string, data: T): void {
-  const entry: CacheEntry<T> = { data, expiresAt: Date.now() + CACHE_TTL_MS };
+function writeCache<T>(key: string, data: T, ttlMs: number): void {
+  const entry: CacheEntry<T> = { data, expiresAt: Date.now() + ttlMs };
   memoryCache.set(key, entry);
-  if (typeof window !== 'undefined' && window.sessionStorage) {
+  if (typeof window !== 'undefined' && window.localStorage) {
     try {
-      window.sessionStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(entry));
+      window.localStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(entry));
     } catch {
       // Ignore quota errors
     }
@@ -164,7 +180,7 @@ function writeCache<T>(key: string, data: T): void {
 export async function fetchCoinGeckoJson<T>(
   path: string,
   settings: ApiSettings,
-  options: { bypassCache?: boolean; fetchImpl?: typeof fetch } = {},
+  options: { bypassCache?: boolean; fetchImpl?: typeof fetch; ttlMs?: number } = {},
 ): Promise<T> {
   const { url, headers } = buildEndpointRequest(path, settings);
   const cacheKey = `${settings.tier}:${path}`;
@@ -180,8 +196,12 @@ export async function fetchCoinGeckoJson<T>(
   }
 
   const fetchFn = options.fetchImpl ?? fetch;
+  const ttlMs = options.ttlMs ?? FEED_CACHE_TTL_MS;
 
   const task = (async () => {
+    if (!options.fetchImpl) {
+      await paceCoinGeckoCall(settings.tier);
+    }
     const response = await fetchFn(url, { headers });
     if (response.status === 429) {
       const retryHeader = Number(response.headers.get('retry-after'));
@@ -192,7 +212,7 @@ export async function fetchCoinGeckoJson<T>(
       throw new Error(`CoinGecko API error (HTTP ${response.status})`);
     }
     const json = (await response.json()) as T;
-    writeCache(cacheKey, json);
+    writeCache(cacheKey, json, ttlMs);
     return json;
   })();
 
@@ -268,6 +288,7 @@ export async function fetchPoolHourlyOhlcv(
   const payload = await fetchCoinGeckoJson<GeckoOhlcvPayload>(
     `/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/hour?aggregate=1&limit=${limit}`,
     settings,
+    { ttlMs: DETAIL_CACHE_TTL_MS },
   );
   return normalizeOhlcvPayload(payload);
 }
@@ -279,6 +300,7 @@ export async function fetchTokenHolderInfo(
   const payload = await fetchCoinGeckoJson<GeckoTokenInfoPayload>(
     `/networks/solana/tokens/${encodeURIComponent(mintAddress)}/info`,
     settings,
+    { ttlMs: DETAIL_CACHE_TTL_MS },
   );
   return normalizeTokenInfoPayload(payload);
 }
