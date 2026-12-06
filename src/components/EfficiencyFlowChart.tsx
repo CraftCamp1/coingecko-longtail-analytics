@@ -13,10 +13,16 @@ export function EfficiencyFlowChart({
   selectedPoolAddress,
   onSelectPool,
 }: EfficiencyFlowChartProps) {
-  const ranked = [...pools]
-    .filter((p) => p.capitalEfficiency !== null && (p.volume24hUsd ?? 0) > 0)
+  const activeLiquid = pools.filter(
+    (p) => p.capitalEfficiency !== null && (p.volume24hUsd ?? 0) > 0 && (p.reserveUsd ?? 0) >= 1_000,
+  );
+  const sourceList =
+    activeLiquid.length > 0
+      ? activeLiquid
+      : pools.filter((p) => p.capitalEfficiency !== null && (p.volume24hUsd ?? 0) > 0);
+  const ranked = [...sourceList]
     .sort((a, b) => (b.capitalEfficiency ?? 0) - (a.capitalEfficiency ?? 0))
-    .slice(0, 9);
+    .slice(0, 8);
 
   const maxLogEff = Math.max(
     1,

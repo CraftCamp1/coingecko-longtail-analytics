@@ -26,6 +26,8 @@ export function formatPct(
 
 export function formatMultiple(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  if (value >= 10_000) return `${(value / 1_000).toFixed(0)}Kx`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}Kx`;
   if (value >= 100) return `${value.toFixed(0)}x`;
   if (value >= 10) return `${value.toFixed(1)}x`;
   return `${value.toFixed(2)}x`;

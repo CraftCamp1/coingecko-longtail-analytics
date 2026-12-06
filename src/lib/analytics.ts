@@ -56,7 +56,7 @@ export function computeCapitalEfficiency(
     reserveUsd === null ||
     !Number.isFinite(volume24hUsd) ||
     !Number.isFinite(reserveUsd) ||
-    reserveUsd <= 0 ||
+    reserveUsd < 100 ||
     volume24hUsd < 0
   ) {
     return null;

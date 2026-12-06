@@ -28,8 +28,8 @@ const inflight = new Map<string, Promise<unknown>>();
 let pacerChain: Promise<void> = Promise.resolve();
 let lastNetworkCallAt = 0;
 
-function paceCoinGeckoCall(tier: ApiSettings['tier']): Promise<void> {
-  const minGapMs = tier === 'public' ? 2100 : 180;
+function paceCoinGeckoCall(tier: ApiSettings['tier'], minGapOverride?: number): Promise<void> {
+  const minGapMs = minGapOverride ?? (tier === 'public' ? 2300 : 180);
   const scheduled = pacerChain.then(async () => {
     const waitMs = lastNetworkCallAt + minGapMs - Date.now();
     if (waitMs > 0) {
@@ -180,7 +180,7 @@ function writeCache<T>(key: string, data: T, ttlMs: number): void {
 export async function fetchCoinGeckoJson<T>(
   path: string,
   settings: ApiSettings,
-  options: { bypassCache?: boolean; fetchImpl?: typeof fetch; ttlMs?: number } = {},
+  options: { bypassCache?: boolean; fetchImpl?: typeof fetch; ttlMs?: number; minGapMs?: number } = {},
 ): Promise<T> {
   const { url, headers } = buildEndpointRequest(path, settings);
   const cacheKey = `${settings.tier}:${path}`;
@@ -200,7 +200,7 @@ export async function fetchCoinGeckoJson<T>(
 
   const task = (async () => {
     if (!options.fetchImpl) {
-      await paceCoinGeckoCall(settings.tier);
+      await paceCoinGeckoCall(settings.tier, options.minGapMs);
     }
     let response: Response;
     try {
@@ -301,7 +301,7 @@ export async function fetchPoolHourlyOhlcv(
   const payload = await fetchCoinGeckoJson<GeckoOhlcvPayload>(
     `/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/hour?aggregate=1&limit=${limit}`,
     settings,
-    { ttlMs: DETAIL_CACHE_TTL_MS },
+    { ttlMs: DETAIL_CACHE_TTL_MS, minGapMs: settings.tier === 'public' ? 3800 : 180 },
   );
   return normalizeOhlcvPayload(payload);
 }
@@ -313,7 +313,7 @@ export async function fetchTokenHolderInfo(
   const payload = await fetchCoinGeckoJson<GeckoTokenInfoPayload>(
     `/networks/solana/tokens/${encodeURIComponent(mintAddress)}/info`,
     settings,
-    { ttlMs: DETAIL_CACHE_TTL_MS },
+    { ttlMs: DETAIL_CACHE_TTL_MS, minGapMs: settings.tier === 'public' ? 3800 : 180 },
   );
   return normalizeTokenInfoPayload(payload);
 }

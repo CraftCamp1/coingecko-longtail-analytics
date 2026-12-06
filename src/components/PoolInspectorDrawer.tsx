@@ -45,9 +45,9 @@ export function PoolInspectorDrawer({
   const range = maxClose - minClose || maxClose * 0.01 || 1;
 
   const chartW = 420;
-  const chartH = 128;
+  const chartH = 98;
   const padX = 8;
-  const padY = 12;
+  const padY = 10;
   const pathD = closes
     .map((val, i) => {
       const x = padX + (i / Math.max(1, closes.length - 1)) * (chartW - padX * 2);

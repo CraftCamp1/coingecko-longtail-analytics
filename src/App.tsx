@@ -57,13 +57,46 @@ const MIN_LIQ_OPTIONS = [
   { label: '≥ $1M', value: 1_000_000 },
 ];
 
+const ENRICH_STORAGE_KEY = 'lta_enrichments_v1';
+const ENRICH_TTL_MS = 600_000;
+
+function loadCachedEnrichments(): Record<string, PoolEnrichment> {
+  if (typeof window === 'undefined' || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(ENRICH_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, PoolEnrichment>;
+    const cutoff = Date.now() - ENRICH_TTL_MS;
+    const fresh: Record<string, PoolEnrichment> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && v.fetchedAt && Date.parse(v.fetchedAt) >= cutoff) {
+        fresh[k] = v;
+      }
+    }
+    return fresh;
+  } catch {
+    return {};
+  }
+}
+
+function saveCachedEnrichments(map: Record<string, PoolEnrichment>): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(ENRICH_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function App() {
   const [settings, setSettings] = useState<ApiSettings>(() => loadApiSettings());
   const [filters, setFilters] = useState<UrlFilterState>(() =>
     parseUrlState(typeof window !== 'undefined' ? window.location.search : ''),
   );
   const [pools, setPools] = useState<AtlasPool[]>([]);
-  const [enrichments, setEnrichments] = useState<Record<string, PoolEnrichment>>({});
+  const [enrichments, setEnrichments] = useState<Record<string, PoolEnrichment>>(() =>
+    loadCachedEnrichments(),
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [partialWarning, setPartialWarning] = useState<string | null>(null);
@@ -144,7 +177,11 @@ export function App() {
           fetchedAt: new Date().toISOString(),
         };
 
-        setEnrichments((prev) => ({ ...prev, [pool.address]: record }));
+        setEnrichments((prev) => {
+          const next = { ...prev, [pool.address]: record };
+          saveCachedEnrichments(next);
+          return next;
+        });
         return { rateLimited };
       } finally {
         setEnrichingPools((prev) => {
@@ -190,12 +227,18 @@ export function App() {
 
         if (!res.partialWarning && (!autoEnrichedRef.current || bypassCache)) {
           autoEnrichedRef.current = true;
-          const initialCandidates = selectDiverseEnrichmentCandidates(
-            res.pools,
-            bypassCache ? {} : enrichmentsRef.current,
-            3,
-          );
-          void enrichBatch(initialCandidates, currentSettings);
+          const batchTarget = currentSettings.tier === 'public' ? 2 : 5;
+          const existing = bypassCache ? {} : enrichmentsRef.current;
+          const alreadyHave = res.pools.filter((p) => Boolean(existing[p.address])).length;
+          const needed = Math.max(0, batchTarget - alreadyHave);
+          if (needed > 0) {
+            const initialCandidates = selectDiverseEnrichmentCandidates(
+              res.pools,
+              existing,
+              needed,
+            );
+            void enrichBatch(initialCandidates, currentSettings);
+          }
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to fetch live Solana market data.');
@@ -278,6 +321,7 @@ export function App() {
     saveApiSettings(next);
     clearSolanaRpcCache();
     setEnrichments({});
+    saveCachedEnrichments({});
     autoEnrichedRef.current = false;
     setSettings(next);
   };

@@ -1011,7 +1011,8 @@ a:hover {
 }
 
 .drawer-card {
-  max-width: 620px;
+  max-width: 640px;
+  padding: 16px 20px;
 }
 
 .modal-head,
@@ -1020,7 +1021,7 @@ a:hover {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .icon-close {
@@ -1079,35 +1080,35 @@ a:hover {
 .inspector-kpis {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: 7px;
+  margin-bottom: 12px;
 }
 
 .mini-kpi {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
+  border-radius: 7px;
+  padding: 7px 10px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .k-val {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ink);
 }
 
 .drawer-section {
   border-top: 1px solid var(--border);
-  padding-top: 14px;
-  margin-top: 14px;
+  padding-top: 11px;
+  margin-top: 11px;
 }
 
 .drawer-section h3 {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -1117,7 +1118,7 @@ a:hover {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .ohlcv-box {
@@ -1258,9 +1259,15 @@ a:hover {
 
 .export-actions {
   display: flex;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
   margin-bottom: 12px;
+}
+
+.export-actions .btn-primary,
+.export-actions .btn-secondary {
+  padding: 7px 12px;
+  font-size: 13px;
 }
 
 .export-status {

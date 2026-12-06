@@ -75,6 +75,7 @@ describe('analytics math', () => {
   it('computes capital efficiency and order-flow imbalance with boundary guards', () => {
     expect(computeCapitalEfficiency(500_000, 100_000)).toBeCloseTo(5.0);
     expect(computeCapitalEfficiency(500_000, 0)).toBeNull();
+    expect(computeCapitalEfficiency(500_000, 50)).toBeNull();
     expect(computeCapitalEfficiency(null, 100_000)).toBeNull();
 
     expect(computeOrderFlowImbalance(75, 25)).toBeCloseTo(0.5);
