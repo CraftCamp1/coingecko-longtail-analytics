@@ -29,7 +29,7 @@ let pacerChain: Promise<void> = Promise.resolve();
 let lastNetworkCallAt = 0;
 
 function paceCoinGeckoCall(tier: ApiSettings['tier']): Promise<void> {
-  const minGapMs = tier === 'public' ? 1150 : 180;
+  const minGapMs = tier === 'public' ? 2100 : 180;
   const scheduled = pacerChain.then(async () => {
     const waitMs = lastNetworkCallAt + minGapMs - Date.now();
     if (waitMs > 0) {
@@ -202,10 +202,16 @@ export async function fetchCoinGeckoJson<T>(
     if (!options.fetchImpl) {
       await paceCoinGeckoCall(settings.tier);
     }
-    const response = await fetchFn(url, { headers });
+    let response: Response;
+    try {
+      response = await fetchFn(url, { headers });
+    } catch {
+      // GeckoTerminal Cloudflare 429 responses omit CORS headers in browsers, surfacing as TypeError
+      throw new RateLimitError(25);
+    }
     if (response.status === 429) {
       const retryHeader = Number(response.headers.get('retry-after'));
-      const retrySec = Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : 20;
+      const retrySec = Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : 25;
       throw new RateLimitError(retrySec);
     }
     if (!response.ok) {
@@ -227,8 +233,10 @@ export async function fetchCoinGeckoJson<T>(
 export async function fetchSolanaMarketUniverse(
   settings: ApiSettings,
   bypassCache = false,
+  onProgress?: (pools: AtlasPool[], fetchedAt: string) => void,
 ): Promise<{ pools: AtlasPool[]; fetchedAt: string; partialWarning: string | null }> {
   const nowMs = Date.now();
+  const fetchedAt = new Date(nowMs).toISOString();
   const feedDefs: Array<{ source: 'trending' | 'top' | 'new'; path: string }> = [
     {
       source: 'trending',
@@ -255,12 +263,17 @@ export async function fetchSolanaMarketUniverse(
         bypassCache,
       });
       lists.push(normalizePoolsPayload(payload, def.source, nowMs));
+      onProgress?.(mergeFeedPools(lists), fetchedAt);
     } catch (err) {
       failures.push(def.source);
       if (!firstError) firstError = err;
-    }
-    if (i < feedDefs.length - 1) {
-      await new Promise((r) => setTimeout(r, 180));
+      if (err instanceof RateLimitError) {
+        // Stop remaining feed requests in this cycle instead of cascading 429s
+        for (let j = i + 1; j < feedDefs.length; j++) {
+          failures.push(feedDefs[j].source);
+        }
+        break;
+      }
     }
   }
 
@@ -272,7 +285,7 @@ export async function fetchSolanaMarketUniverse(
 
   return {
     pools: mergeFeedPools(lists),
-    fetchedAt: new Date(nowMs).toISOString(),
+    fetchedAt,
     partialWarning:
       failures.length > 0
         ? `Partial snapshot (${failures.join(', ')} feed temporarily rate-limited).`

@@ -175,12 +175,20 @@ export function App() {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetchSolanaMarketUniverse(currentSettings, bypassCache);
+        const res = await fetchSolanaMarketUniverse(
+          currentSettings,
+          bypassCache,
+          (partialPools, partialAt) => {
+            setPools(partialPools);
+            setFetchedAt(partialAt);
+            setLoading(false);
+          },
+        );
         setPools(res.pools);
         setFetchedAt(res.fetchedAt);
         setPartialWarning(res.partialWarning);
 
-        if (!autoEnrichedRef.current || bypassCache) {
+        if (!res.partialWarning && (!autoEnrichedRef.current || bypassCache)) {
           autoEnrichedRef.current = true;
           const initialCandidates = selectDiverseEnrichmentCandidates(
             res.pools,
